@@ -1,84 +1,102 @@
 package com.example.firstapp;
 
-import android.hardware.Sensor;
-import android.hardware.SensorEvent;
-import android.hardware.SensorEventListener;
-import android.hardware.SensorManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.TextView;
 
-import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
+
+import java.io.IOException;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.SocketException;
+import java.net.UnknownHostException;
 
 public class MainActivity extends AppCompatActivity {
-    private SensorEventListener listener;
+
+    private final String IP = "192.168.1.100"; // Remplacez par l'IP de votre interlocuteur
+    private final int PORT = 10000;
+    private InetAddress address;
+    private DatagramSocket UDPSocket;
+    private MyThread receptionThread;
+
+    private TextView textViewExo3;
+    private EditText editTextExo3;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        EdgeToEdge.enable(this);
         setContentView(R.layout.activity_main);
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
-            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
-            return insets;
-        });
 
-        Button btn = findViewById(R.id.button);
-        btn.setOnClickListener(new View.OnClickListener() {
+        textViewExo3 = findViewById(R.id.textViewExo3);
+        editTextExo3 = findViewById(R.id.editTextExo3);
+        Button button = findViewById(R.id.button);
+
+        button.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                TextView tv = findViewById(R.id.textView10);
-                tv.setText("Alors, c'est pas beau ça ? :D");
+                sendMessage(editTextExo3.getText().toString());
             }
         });
-
-        listener= new SensorEventListener() {
-            @Override
-            public void onSensorChanged(SensorEvent sensorEvent) {
-                switch (sensorEvent.sensor.getType()) {
-                    case Sensor.TYPE_ACCELEROMETER:
-                        TextView tv1 = findViewById(R.id.textView9);
-                        TextView tv2 = findViewById(R.id.textView10);
-                        TextView tv3 = findViewById(R.id.textView11);
-
-                        tv1.setText(String.valueOf(sensorEvent.values[0]));
-                        tv2.setText(String.valueOf(sensorEvent.values[1]));
-                        tv3.setText(String.valueOf(sensorEvent.values[2]));
-                        break;
-                    case Sensor.TYPE_PROXIMITY:
-                        TextView tvViewProximity = findViewById(R.id.textViewProximity);
-                        tvViewProximity.setText(String.valueOf(sensorEvent.values[0]));
-                        break;
-                }
-            }
-            @Override
-            public void onAccuracyChanged(Sensor sensor, int i) {}
-        };
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        SensorManager manager= (SensorManager) getSystemService(SENSOR_SERVICE);
-        Sensor sensorAccelerometer= manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-        Sensor sensorProximity = manager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
-        if (sensorAccelerometer != null) {
-            manager.registerListener(listener, sensorAccelerometer, SensorManager.SENSOR_DELAY_UI);
+        try {
+            UDPSocket = new DatagramSocket(PORT);
+            address = InetAddress.getByName(IP);
+
+            receptionThread = new MyThread(UDPSocket, new MyThread.MyThreadEventListener() {
+                @Override
+                public void onEventInMyThread(final String data) {
+                    new Handler(Looper.getMainLooper()).post(new Runnable() {
+                        @Override
+                        public void run() {
+                            textViewExo3.setText(data);
+                        }
+                    });
+                }
+            });
+            receptionThread.start();
+
+        } catch (SocketException | UnknownHostException e) {
+            e.printStackTrace();
         }
-        if (sensorProximity != null) {
-            manager.registerListener(listener, sensorProximity, SensorManager.SENSOR_DELAY_UI);
-        };
     }
+
     @Override
     protected void onPause() {
         super.onPause();
-        SensorManager manager= (SensorManager) getSystemService(SENSOR_SERVICE);
-        manager.unregisterListener(listener);
+        if (receptionThread != null) {
+            receptionThread.interrupt();
+        }
+        if (UDPSocket != null) {
+            UDPSocket.close();
+        }
+    }
+
+    private void sendMessage(final String message) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    byte[] data = message.getBytes();
+                    DatagramPacket packet = new DatagramPacket(data, data.length, address, PORT);
+                    if (UDPSocket != null) {
+                        UDPSocket.send(packet);
+                        Log.d("UDP", "Message sent: " + message);
+                    }
+                } catch (IOException e) {
+                    e.printStackTrace();
+                }
+            }
+        }).start();
     }
 }
